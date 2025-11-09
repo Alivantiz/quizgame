@@ -1,0 +1,231 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------------------------------------------------------
+// 🔹 ENUMS
+// -----------------------------------------------------------------------------
+enum EquipStatus {
+  RABOTAET
+  PLAN_TO
+  AVARIYA
+  V_REZERVE
+}
+
+enum WorkStatus {
+  NOVAYA
+  V_RABOTE
+  ZAVERSHENA
+}
+
+enum Role {
+  guest      // гость, только просмотр
+  admin      // полный доступ
+  uchastok   // работники участка (цеха)
+  sluzhba    // работники служб (подразделений)
+}
+
+// -----------------------------------------------------------------------------
+// 🔹 USER / AUTH
+// -----------------------------------------------------------------------------
+model User {
+  id           Int      @id @default(autoincrement())
+  authId       String   @unique        // 🔑 уникальный ID для входа
+  fio          String?
+  position     String?
+  createdAt    DateTime @default(now())
+  role         Role     @default(guest)
+
+  // связь с цехом (участок)
+  areaId       Int?
+  area         Area? @relation(fields: [areaId], references: [id])
+
+  // связь с подразделением (служба)
+  departmentId Int?
+  department   Department? @relation(fields: [departmentId], references: [id])
+
+  comments     Comment[]
+  unreadOrders UnreadWorkOrder[]
+
+  issuedOrders    WorkOrder[]            @relation("IssuedOrders")
+  acceptedOrders  WorkOrder[]            @relation("AcceptedOrders")
+
+  // 🔹 связь многие-ко-многим для завершённых заявок
+  completedOrders WorkOrderCompletedBy[]
+
+  refreshTokens   RefreshToken[]
+}
+
+// -----------------------------------------------------------------------------
+// 🔹 STRUCTURE: DEPARTMENTS & AREAS
+// -----------------------------------------------------------------------------
+model Department {
+  id          Int        @id @default(autoincrement())
+  name        String     @unique
+  createdAt   DateTime   @default(now())
+
+  users       User[]
+  assignments WorkOrderAssignment[]
+}
+
+model Area {
+  id        Int        @id @default(autoincrement())
+  name      String     @unique
+  createdAt DateTime   @default(now())
+
+  equipment Equipment[]
+  orders    WorkOrder[]
+  users     User[]
+}
+
+// -----------------------------------------------------------------------------
+// 🔹 EQUIPMENT & DOCUMENTATION
+// -----------------------------------------------------------------------------
+model Equipment {
+  id        Int         @id @default(autoincrement())
+  name      String
+  category  String?
+  position  String?
+  serial    String      @unique
+  status    EquipStatus @default(RABOTAET)
+  createdAt DateTime    @default(now())
+
+  // связь с цехом
+  areaId    Int
+  area      Area        @relation(fields: [areaId], references: [id])
+
+  orders    WorkOrder[]
+  attrs     EquipmentAttribute[]
+  docs      EquipmentDocument[]
+}
+
+model EquipmentDocument {
+  id          Int       @id @default(autoincrement())
+  equipmentId Int
+  name        String
+  url         String
+  createdAt   DateTime  @default(now())
+
+  equipment   Equipment @relation(fields: [equipmentId], references: [id])
+}
+
+model EquipmentAttribute {
+  id          Int       @id @default(autoincrement())
+  equipmentId Int
+  key         String
+  value       String
+  Equipment   Equipment @relation(fields: [equipmentId], references: [id])
+}
+
+// -----------------------------------------------------------------------------
+// 🔹 WORK ORDERS
+// -----------------------------------------------------------------------------
+model WorkOrder {
+  id            Int        @id @default(autoincrement())
+
+  equipmentId   Int
+  equipment     Equipment  @relation(fields: [equipmentId], references: [id])
+
+  // связь с цехом
+  areaId        Int
+  area          Area       @relation(fields: [areaId], references: [id])
+
+  objectName    String
+  issue         String
+  createdAt     DateTime   @default(now())
+
+  issuedById    Int
+  issuedBy      User       @relation("IssuedOrders", fields: [issuedById], references: [id])
+
+  acceptedById  Int?
+  acceptedBy    User?      @relation("AcceptedOrders", fields: [acceptedById], references: [id])
+  acceptedAt    DateTime?
+
+  status        WorkStatus @default(NOVAYA)
+
+  completedAt   DateTime?
+  note          String?
+
+  // 🔹 многие-ко-многим завершившие
+  completedBy   WorkOrderCompletedBy[]
+
+  comments      Comment[]
+  unreadByUsers UnreadWorkOrder[]
+  attachments   WorkOrderAttachment[]
+
+  assignments   WorkOrderAssignment[]
+}
+
+// 🔹 связка заявка ⇄ завершивший пользователь
+model WorkOrderCompletedBy {
+  id        Int       @id @default(autoincrement())
+  orderId   Int
+  userId    Int
+  createdAt DateTime  @default(now())
+
+  order     WorkOrder @relation(fields: [orderId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@unique([orderId, userId])
+}
+
+model WorkOrderAssignment {
+  id            Int         @id @default(autoincrement())
+  workOrderId   Int
+  departmentId  Int
+  status        WorkStatus  @default(NOVAYA)
+
+  workOrder     WorkOrder   @relation(fields: [workOrderId], references: [id])
+  department    Department  @relation(fields: [departmentId], references: [id])
+
+  @@unique([workOrderId, departmentId])
+}
+
+model WorkOrderAttachment {
+  id        Int       @id @default(autoincrement())
+  orderId   Int
+  fileName  String
+  fileUrl   String
+  createdAt DateTime  @default(now())
+
+  order     WorkOrder @relation(fields: [orderId], references: [id])
+}
+
+model Comment {
+  id        Int       @id @default(autoincrement())
+  text      String
+  authorId  Int?
+  author    User?     @relation(fields: [authorId], references: [id])
+  orderId   Int
+  order     WorkOrder @relation(fields: [orderId], references: [id])
+  createdAt DateTime  @default(now())
+}
+
+// -----------------------------------------------------------------------------
+// 🔹 AUTH TOKENS
+// -----------------------------------------------------------------------------
+model RefreshToken {
+  id        Int      @id @default(autoincrement())
+  token     String   @unique
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+model UnreadWorkOrder {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  orderId   Int
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id])
+  order     WorkOrder @relation(fields: [orderId], references: [id])
+
+  @@unique([userId, orderId])
+}

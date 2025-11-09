@@ -1,0 +1,9 @@
+/* Workorders.css */
+.highlight-row {
+  animation: blinkNew 2s ease-in-out infinite;
+}
+
+@keyframes blinkNew {
+  0%, 100% { background-color: #fffbe6; }  /* очень светлый жёлтый */
+  50% { background-color: #ffe58f; }       /* насыщеннее */
+}
